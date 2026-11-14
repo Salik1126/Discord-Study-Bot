@@ -21,6 +21,16 @@ async def synccommands(ctx):
     await bot.tree.sync()
     await ctx.send("同步完成")
 
+@bot.hybrid_command()
+async def ping(ctx): 
+    '''測試機器人是否在線'''
+    await ctx.send("pong")
+
+@bot.hybrid_command()
+async def add(ctx, a:int,b:int):
+    '''兩數加法''' 
+    await ctx.send(a+b)
+
 class PlayView(discord.ui.View):
     def get_content(self,user):
         counter={1:'剪刀',2:'石頭',3:'布'}
