@@ -1,16 +1,18 @@
-import os 
-import discord 
-from discord.ext import commands
-from dotenv import load_dotenv
-import random
-import asyncio
-from datetime import datetime
+import os                          #和作業系統互動(讀環境變數)
+import discord                     #dc主體
+from discord.ext import commands   #dc做指令的部分
+from dotenv import load_dotenv     #讀env檔
+import random                      #隨機取數
+import asyncio                     #非同步工具
+from datetime import datetime      #取得日期時間
+from typing import Literal         #型別標註用
+
 studying={}
 #把env檔的token讀進來
 load_dotenv()
 token=os.getenv('DISCORD_BOT_TOKEN')
 intents=discord.Intents.default()
-
+#指令預設 !
 intents.message_content = True
 bot =commands.Bot(command_prefix="!",intents=intents)
 #指令如果不是'/'的時候要先呼叫總管才有辦法變成/
@@ -19,12 +21,7 @@ bot =commands.Bot(command_prefix="!",intents=intents)
 async def synccommands(ctx):
     await bot.tree.sync()
     await ctx.send("同步完成")
-#指令如果不是'/'的時候要先呼叫總管才有辦法變成/
-@bot.command()
-@commands.has_permissions(administrator= True)
-async def synccommands(ctx):
-    await bot.tree.sync()
-    await ctx.send("同步完成")
+
 #其他function
 @bot.hybrid_command()
 async def ping(ctx): 
@@ -32,9 +29,33 @@ async def ping(ctx):
     await ctx.send("pong")
 
 @bot.hybrid_command()
-async def add(ctx, a:float,b:float):
-    '''兩數加法''' 
-    await ctx.send(a+b)
+async def date(ctx):
+    '''現在時刻'''
+    a=datetime.now()
+    await ctx.send(f'現在是 {a.strftime('%m/%d')} 的 {a.strftime('%H')} 點 {a.strftime('%M')} 分')
+
+@bot.hybrid_command()
+async def mathe(ctx,a:float,b:float,c: Literal['+','-','x','➗','整除','取餘數','平方']):
+    """兩數做運算，a,b為數字c為運算符號"""
+    if c=='+': total=a+b
+    elif c=='-':total=a-b
+    elif c=='x':total=a*b
+    elif c=='平方': total=a**b
+    else:
+        if b==0: 
+            await ctx.send('除數b不可以是0')
+            return
+        else:
+            if c=='➗': total=a/b
+            elif c=='整除': total=a//b
+            else: total=a%b
+    total=round(total,10)
+    if total==520: await ctx.send("我愛你")
+    elif total.is_integer(): await ctx.send(f'{int(total)}')
+    else : await ctx.send(f"{total}")
+
+@bot.hybrid_commands()
+async def guess(ctx )
 
 class PlayView(discord.ui.View):
     def get_content(self,user):
@@ -47,8 +68,6 @@ class PlayView(discord.ui.View):
             return text+' 你平手'
         else: 
             return text+' 你輸了'
-        
-
     @discord.ui.button(label='剪刀',style=discord.ButtonStyle.green,emoji="✌🏻")
     #self是PlayView物件本身 interaction 這次按鈕事件
     async def scissors(self,interaction: discord.Interaction,button:discord.ui.Button):
@@ -86,17 +105,23 @@ async def voice_stop(ctx):
         if ctx.author.voice : return True
     await ctx.send(f'{ctx.author.mention} 已為你取消排程')
     return False
-    
 
 @bot.hybrid_command()
 async def finish(ctx):
     '''結束計時'''
-    studying[ctx.author.id]=False
-    await ctx.send(f"{ctx.author.mention} 結束計時")
+    if studying.get(ctx.author.id) is None:
+        await ctx.send(f'{ctx.author.mention} 你沒有在計時')
+        return
+    else:
+        studying[ctx.author.id]=False
+        await ctx.send(f"{ctx.author.mention} 結束計時")
 
 @bot.hybrid_command()
 async def study(ctx, time_hr:int=0, time_min :int=0 ,time_sec:int=0):
     '''讀書計時器'''
+    if studying.get(ctx.author.id,False):
+        await ctx.send(f'{ctx.author.mention}已經再計時，結束時請輸入 !finish')
+        return
     min=time_min*60
     hr=time_hr*60*60
     s=min+hr+time_sec
