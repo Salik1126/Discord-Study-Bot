@@ -6,8 +6,8 @@ import random                      #隨機取數
 import asyncio                     #非同步工具
 from datetime import datetime      #取得日期時間
 from typing import Literal         #型別標註用
+import sqlite3                     #SQLite
 
-studying={}
 #把env檔的token讀進來
 load_dotenv()
 token=os.getenv('DISCORD_BOT_TOKEN')
@@ -54,9 +54,6 @@ async def mathe(ctx,a:float,b:float,c: Literal['+','-','x','➗','整除','取�
     elif total.is_integer(): await ctx.send(f'{int(total)}')
     else : await ctx.send(f"{total}")
 
-@bot.hybrid_commands()
-async def guess(ctx )
-
 class PlayView(discord.ui.View):
     def get_content(self,user):
         counter={1:'剪刀',2:'石頭',3:'布'}
@@ -93,34 +90,57 @@ async def play(ctx):
     '''剪刀石頭布'''
     await ctx.send("選擇你要出什麼",view=PlayView())
 
+studying={}
+#打開(沒有就建立)'study.db'，並確保裡面有study_log的表
+db=sqlite3.connect('study.db')
+cur=db.cursor()
+cur.execute('create table if not exists study_log (user_id integer, seconds integer, ts text)')
+db.commit()
+#存檔 (datetime.now().isoformat 將現在時間轉成文字)
+def save_log(user_id,seconds):
+    cur.execute('insert into study_log values(?,?,?)',
+                (user_id,seconds,datetime.now().isoformat()))
+    db.commit()
 
+#channel 讓dc指令晚點發, ephemeral 看dc回傳的指令是不是只有你能看到
 async def voice_stop(ctx):
     '''回傳TRUE=使用者在語音頻道，false=放棄'''
     if ctx.author.voice is not None: return True
-    await ctx.send(f'{ctx.author.mention} 請在10秒內回到通話中')
+    await ctx.channel.send(f'{ctx.author.mention} 請在10秒內回到通話中')
     sec=0
     while sec<10:
         sec+=1
         await asyncio.sleep(1)
         if ctx.author.voice : return True
-    await ctx.send(f'{ctx.author.mention} 已為你取消排程')
+    await ctx.channel.send(f'{ctx.author.mention} 已為你取消排程')
     return False
 
 @bot.hybrid_command()
 async def finish(ctx):
     '''結束計時'''
-    if studying.get(ctx.author.id) is None:
-        await ctx.send(f'{ctx.author.mention} 你沒有在計時')
+    if not studying.get(ctx.author.id,False):
+        await ctx.send('你沒有在計時',ephemeral=True)
         return
     else:
         studying[ctx.author.id]=False
-        await ctx.send(f"{ctx.author.mention} 結束計時")
+        #/指令因為3秒內要回應，所以當今天用/的時候就發出去，ephemeral 暫時的，只有打指令的人看的到
+        if ctx.interaction:
+        #     await ctx.send(f"{ctx.author.mention} 結束計時", ephemeral =True)
+        #defer 等一下再回覆 delete_original_response()把那個位置刪掉，不會傳送東西出去
+            await ctx.defer(ephemeral =True)
+            await ctx.interaction.delete_original_response()
+
+async def tell(ctx,x):
+    if ctx.interaction:
+        await ctx.send(x,ephemeral=True)
+    else: 
+        await ctx.send(x,delete_after=10)
 
 @bot.hybrid_command()
 async def study(ctx, time_hr:int=0, time_min :int=0 ,time_sec:int=0):
     '''讀書計時器'''
     if studying.get(ctx.author.id,False):
-        await ctx.send(f'{ctx.author.mention}已經再計時，結束時請輸入 !finish')
+        await tell(ctx,'已經在計時，結束時請用 finish 指令')
         return
     min=time_min*60
     hr=time_hr*60*60
@@ -129,15 +149,16 @@ async def study(ctx, time_hr:int=0, time_min :int=0 ,time_sec:int=0):
         studying[ctx.author.id]=True
         start=datetime.now()
         unfocus=0
-        await ctx.send(f'{ctx.author.mention} 開始計時，結束時請輸入 !finish ')
+        await tell(ctx,'開始計時，結束時請用 finish 指令')
         while studying[ctx.author.id]==True:
             await asyncio.sleep(1)
             if ctx.author.voice is None:
                 unfocus+=1
         nows=datetime.now()
-        await ctx.send(f'你從{start.strftime('%m/%d %H:%M')}讀到{nows.strftime('%m/%d %H:%M')}，中間休息了{int(unfocus)}秒')
+        focus=round((nows-start).total_seconds())-unfocus
+        await ctx.channel.send(f'你從{start.strftime('%m/%d %H:%M')}讀到{nows.strftime('%m/%d %H:%M')}，中間休息了{int(unfocus)}秒')
     else:
-        await ctx.send(f"{ctx.author.mention} 開始專注{time_hr}小時{time_min}分鐘{time_sec}秒")
+        await tell(ctx,f'開始專注{time_hr}小時{time_min}分鐘{time_sec}秒')
         focus=0
         studying[ctx.author.id]=True
         while focus<s and studying[ctx.author.id]:
@@ -146,12 +167,14 @@ async def study(ctx, time_hr:int=0, time_min :int=0 ,time_sec:int=0):
                 if not await voice_stop(ctx): break
             else: focus+=1
         if s==focus:
-            await ctx.send(f'{ctx.author.mention} 時間到!!!!')
+            await ctx.channel.send(f'{ctx.author.mention} 時間到!!!!')
         else: 
             hr=focus//(60**2)
             minn=(focus%(60**2))//60
             sec=(focus%(60**2))%60
-            await ctx.send(f'{ctx.author.mention} 提前把時間結束，這次專注了{int(hr)}小時{int(minn)}分鐘{int(sec)}秒')
+            await ctx.channel.send(f'{ctx.author.mention} 提前把時間結束，這次專注了{int(hr)}小時{int(minn)}分鐘{int(sec)}秒')
         studying[ctx.author.id]=False
+    if focus>0:
+        save_log(ctx.author.id,focus)
 
 bot.run(token)
