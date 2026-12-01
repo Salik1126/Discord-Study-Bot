@@ -6,7 +6,8 @@ import random                      #隨機取數
 import asyncio                     #非同步工具
 from datetime import datetime      #取得日期時間
 from typing import Literal         #型別標註用
-import sqlite3                     #SQLite
+import sqlite3
+
 
 #把env檔的token讀進來
 load_dotenv()
@@ -53,6 +54,80 @@ async def mathe(ctx,a:float,b:float,c: Literal['+','-','x','➗','整除','取�
     if total==520: await ctx.send("我愛你")
     elif total.is_integer(): await ctx.send(f'{int(total)}')
     else : await ctx.send(f"{total}")
+
+@bot.hybrid_command()
+async def play_game(ctx,a:Literal['猜數字','幾A幾B']):
+    """和電腦玩遊戲"""
+    counts=0
+    def check(m):
+        return m.author==ctx.author and m.channel==ctx.channel
+    if a=='猜數字':
+        x=random.randint(1,100)
+        await ctx.send(f"{ctx.author.mention}我已經想好數字了.ᐟ 請輸入 1 ~ 100")
+        while True:
+            try:
+                msg=await bot.wait_for("message",check=check,timeout=30)
+                n=int(msg.content)
+                if n<1 or n>100:
+                    raise ValueError("數值超過")
+        
+            except asyncio.TimeoutError :
+                await ctx.send("剩下10秒")
+                try:
+                    await bot.wait_for("message",timeout=10)
+                except asyncio.TimeoutError:
+                    await ctx.send("太久未回覆，遊戲結束")
+                    return
+                continue
+            except ValueError as e:
+                if str(e)=="數值超過":
+                    await ctx.send(f"{ctx.author.mention}請給輸入1～100的數字")
+                else:await ctx.send(f"{ctx.author.mention}請輸入數字")
+                continue
+            counts+=1
+            if n==x:
+                await ctx.send(f"{ctx.author.mention}恭喜你猜對，共猜了{counts}次")
+                return
+            else: 
+                if abs(n-x)<=5:
+                    await ctx.send(f"{ctx.author.mention}差一點點了，加油٩(˃̶͈̀௰˂̶͈́)و")
+                    await ctx.send(f"{ctx.author.mention}小提示：||兩數相減小於{abs(n-x)}||")
+                elif n>x:
+                    await ctx.send(f"{ctx.author.mention}太大了")
+                else: await ctx.send(f"{ctx.author.mention}太小了")
+                continue
+    elif a=='幾A幾B':
+        a="".join(map(str,random.sample(range(10),4))) #取4個不連續的數
+        await ctx.send(f"{ctx.author.mention}我已經想好了，來吧.ᐟ（輸入q是放棄）")
+        while True:
+            try:
+                msg=await bot.wait_for("message",check=check,timeout=60)
+            except asyncio.TimeoutError:
+                await ctx.send(f'{ctx.author.mention}剩下10秒')
+                try:
+                    await bot.wait_for ('message',check=check,timeout=10)
+                except asyncio.TimeoutError:
+                    await ctx.send (f'{ctx.author.mention}太久未回覆，結束遊戲！答案是{a}')
+                    return
+                continue
+            n=msg.content.strip()
+            if n.lower()=="q": await ctx.send(f'{ctx.author.mention}放棄遊戲，答案是{a}') ; break
+            if len(set(n))!=4 or not n.isdigit() or len(n)!=4 :
+                await ctx.send(f"{ctx.author.mention}數值錯誤，請重新輸入")
+                continue
+            A,B=0,0
+            counts+=1
+            for i in range(4):
+                if n[i]==a[i]:
+                    A+=1
+                elif n[i] in a:
+                    B+=1
+            if A==4:
+                await ctx.send(f"{ctx.author.mention}恭喜答對.ᐟ 共用了{counts}次")
+                break
+            elif A==B==0:
+                await ctx.send(f'{ctx.author.mention}都沒有')
+            else: await ctx.send(f'{A}A{B}B')
 
 class PlayView(discord.ui.View):
     def get_content(self,user):
@@ -115,11 +190,31 @@ async def voice_stop(ctx):
     await ctx.channel.send(f'{ctx.author.mention} 已為你取消排程')
     return False
 
+#divmod()是取商,餘數
+@bot.hybrid_command()
+async def search(ctx,a:Literal['今天','這週','全部','排行榜','刪除紀錄']):
+    if a== '刪除紀錄':
+        await a
+    elif a=='排行榜':
+        await a
+    else:
+        if a=='今天':
+            day=datetime.now().strftime('%Y-%m-%d')
+        elif a=='這週':
+            pass
+        else:
+            pass
+        cur.execute('select sum(seconds) from study_log where user_id=? ts>=?',(ctx.author.id,day))
+        total=cur.fetchone()[0] or 0
+        h,rest=divmod(total,60**2)
+        m,s=divmod(rest,60)
+        await ctx.send(f'{h} 小時 {m} 分鐘 {s} 秒')
+
 @bot.hybrid_command()
 async def finish(ctx):
     '''結束計時'''
     if not studying.get(ctx.author.id,False):
-        await ctx.send('你沒有在計時',ephemeral=True)
+        await tell(ctx,'你沒有在計時',ephemeral=True)
         return
     else:
         studying[ctx.author.id]=False
@@ -138,7 +233,7 @@ async def tell(ctx,x):
 
 @bot.hybrid_command()
 async def study(ctx, time_hr:int=0, time_min :int=0 ,time_sec:int=0):
-    '''讀書計時器'''
+    '''專注計時器'''
     if studying.get(ctx.author.id,False):
         await tell(ctx,'已經在計時，結束時請用 finish 指令')
         return
