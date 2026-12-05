@@ -1,12 +1,12 @@
-import os                          #和作業系統互動(讀環境變數)
-import discord                     #dc主體
-from discord.ext import commands   #dc做指令的部分
-from dotenv import load_dotenv     #讀env檔
-import random                      #隨機取數
-import asyncio                     #非同步工具
-from datetime import datetime      #取得日期時間
-from typing import Literal         #型別標註用
-import sqlite3
+import os                                      #和作業系統互動(讀環境變數)
+import discord                                 #dc主體
+from discord.ext import commands               #dc做指令的部分
+from dotenv import load_dotenv                 #讀env檔
+import random                                  #隨機取數
+import asyncio                                 #非同步工具
+from datetime import datetime , timedelta      #取得日期時間
+from typing import Literal                     #型別標註用
+import sqlite3                                 #資料庫
 
 
 #把env檔的token讀進來
@@ -192,23 +192,51 @@ async def voice_stop(ctx):
 
 #divmod()是取商,餘數
 @bot.hybrid_command()
-async def search(ctx,a:Literal['今天','這週','全部','排行榜','刪除紀錄']):
-    if a== '刪除紀錄':
-        await a
-    elif a=='排行榜':
-        await a
+async def search(ctx,a:Literal['今天','這週','全部']):
+    '''查看專注時間'''
+    if a=='今天':
+        day=datetime.now().strftime('%Y-%m-%d')
+    elif a=='這週':
+        day=(datetime.now()-timedelta(days=6)).strftime('%Y-%m-%d')
     else:
-        if a=='今天':
-            day=datetime.now().strftime('%Y-%m-%d')
-        elif a=='這週':
-            pass
-        else:
-            pass
-        cur.execute('select sum(seconds) from study_log where user_id=? ts>=?',(ctx.author.id,day))
-        total=cur.fetchone()[0] or 0
-        h,rest=divmod(total,60**2)
-        m,s=divmod(rest,60)
-        await ctx.send(f'{h} 小時 {m} 分鐘 {s} 秒')
+        day=''
+    cur.execute('select sum(seconds) from study_log where user_id=? and ts>=?',(ctx.author.id,day))
+    total=cur.fetchone()[0] or 0
+    h,rest=divmod(total,60**2)
+    m,s=divmod(rest,60)
+    await ctx.send(f'你讀了{h} 小時 {m} 分鐘 {s} 秒')
+
+#enumerate ()是讓每一項項目從第幾編號開始計算
+@bot.hybrid_command()
+async def rank(ctx,r:Literal['全服','本伺服器']):
+    '''專注時間排行榜'''
+    await ctx.defer()#延後傳送指令
+    cur.execute('select user_id, sum(seconds) from study_log group by user_id order by sum(seconds) desc limit 10')
+    rows=cur.fetchall()
+    lines=[]
+    me=[]
+    for i,(uid,sec) in enumerate(rows,1):
+        try :
+            if r=='本伺服器':
+                user=await ctx.guild.fetch_member(uid)
+            else:
+                user= await bot.fetch_user(uid)
+        except discord.NotFound:
+            continue
+        day,times= divmod(sec,24*60*60)
+        h,our=divmod(times,60**2)
+        m=our//60
+        if i<6:
+            lines.append(f'第 {i} 名是 {user.display_name}，總時數：{day}天{h}小時{m}分鐘')
+        if ctx.author.id==uid:
+            me.append(f'你在第 {i} 名，總時間為 {day} 天 {h} 小時 {m} 分鐘')
+    if not lines:
+        await ctx.send('還沒有任何紀錄')
+        return
+    msg='\n'.join(lines)
+    if  me:
+        msg+='\n'+''.join(me)
+    await ctx.send(msg)
 
 @bot.hybrid_command()
 async def finish(ctx):
